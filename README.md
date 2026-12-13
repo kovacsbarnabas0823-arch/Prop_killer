@@ -1,95 +1,83 @@
-# 🏆 Automated Prop Trading Architecture (Prop_Killer V2)
+# Prop Killer — Institutional Futures Prop Trading Engine (`P1: H3 + H4 + H5`)
 
 [![Asset](https://img.shields.io/badge/Asset-CME%20MNQ%20Futures%20($2/pt)-blue?style=for-the-badge)](data/)
-[![Target Platform](https://img.shields.io/badge/Target-Tradeify%20$50K%20Growth%20EOD-orange?style=for-the-badge)](engine/tradeify_rules.py)
-[![Execution](https://img.shields.io/badge/Execution-Pessimistic%20Intra--Bar%20Stop--First-red?style=for-the-badge)](engine/pessimistic_sim.py)
-[![Audit Status](https://img.shields.io/badge/Audit-VERIFIED%20(8.9y%20CME%20Continuous)-success?style=for-the-badge)](reports/PROP_KILLER_V2_AUDIT.md)
+[![Prop Firms](https://img.shields.io/badge/Targets-LucidFlex%20%7C%20LucidPro%20%7C%20Tradeify%2050K-orange?style=for-the-badge)](reports/FINAL_PRODUCTION_REPORT.md)
+[![Execution](https://img.shields.io/badge/Execution-Pessimistic%20Stop--First%20($4.48%20RT)-red?style=for-the-badge)](engine/pessimistic_sim.py)
+[![Tests](https://img.shields.io/badge/Tests-13%2F13%20PASS%20(Zero%20Lookahead)-success?style=for-the-badge)](tests/)
+
+**Prop Killer** is an institutional-grade, strictly causal intraday quantitative futures trading system for **CME Micro E-mini Nasdaq-100 (`MNQ`)**, engineered specifically for EOD Trailing Drawdown prop-firm accounts (**Lucid Trading `LucidFlex` / `LucidPro` $50K** and **Tradeify `$50K Growth`**).
+
+> **Start Here for Automation & Deployment:** Read [`TODO.md`](TODO.md) for the complete step-by-step engineering, Chicago Windows VPS, NinjaTrader 8, `Sim101` shadow-audit, and prop-challenge launch checklist.  
+> **Full Quantitative Report & Audit:** Read [`reports/FINAL_PRODUCTION_REPORT.md`](reports/FINAL_PRODUCTION_REPORT.md).
 
 ---
 
-## 1. Executive Summary & V2 Architecture
+## 1. Repository Structure
 
-**Prop_Killer V2** is an institutional-grade, multi-alpha quantitative trading system engineered specifically for **Tradeify $50K Growth CME Micro E-mini Nasdaq (MNQ)** accounts featuring End-of-Day (EOD) Trailing Drawdown mechanics.
-
-The codebase has undergone a complete institutional purge, removing all negative-EV, lookahead-compromised models (`orb_5m`, `orb_hybrid_b`), and enforcing strict modular separation:
-
-```
+```text
+├── TODO.md                                         # Complete automation, VPS, NT8 & prop launch checklist
+├── README.md                                       # Project overview & quickstart
+├── docs/
+│   └── VPS_DEPLOYMENT_RUNBOOK.md                   # Chicago Windows VPS hardening, NTP, NSSM & NT8 setup
+├── reports/
+│   └── FINAL_PRODUCTION_REPORT.md                  # Master 8.9y report, forensic audit, correlation & MC tables
 ├── data/
-│   ├── databento_pipeline.py             # Databento continuous contract resolver
-│   └── session_preprocessor.py           # Timezone-aware (NY/London) session preprocessor & ATR engine
-├── engine/
-│   ├── pessimistic_sim.py                # Intra-bar Stop-First simulator ($2.48 RT comm, 0.50 pt slippage)
-│   ├── tradeify_rules.py                 # Exact Tradeify $50K state machine (EOD DD, $52,100 Floor Lock, DLL)
-│   ├── monte_carlo.py                    # 10,000 Stationary Block-Bootstrap challenge & payout simulator
-│   └── run_full_audit.py                 # Master institutional backtest & audit suite
+│   ├── databento_pipeline.py                       # Databento CME GLBX.MDP3 continuous contract pipeline
+│   └── session_preprocessor.py                     # Causal ATR_14, noise bands, CME 2026-27 holidays & rollover guard
 ├── strategies/
-│   ├── base_strategy.py                  # Standardized TradeSignal & BaseStrategy ABC
-│   ├── baseline_orb_30m.py               # Baseline 30m ORB benchmark logic
-│   ├── h1_orb_30m_regime.py              # Upgraded 30m Filtered ORB (0.20-0.75 ATR regime filter, 5m body close)
-│   ├── h2_ny_london_sweep.py             # NY Open London Low/High Sweep Reversal (89% anomaly + 1m MSS)
-│   ├── h3_lob_4th_touch.py               # LOB 4th-Touch Absorption Exhaustion Breakout Cascade
-│   ├── h4_letf_1500_rebalance.py         # 15:00-15:44 Leveraged ETF Rebalance Momentum + 0DTE Gamma Pin Filter
-│   └── portfolio_orchestrator.py         # Multi-alpha combiner enforcing correlation guards & Bellman sizing
+│   ├── base_strategy.py                            # Standardized TradeSignal / CompletedTrade / BaseStrategy
+│   ├── h3_noise_band_momentum.py                   # [FROZEN] 10:15-13:30 Zarattini Noise-Band Breakout + Bull-Trap Guard
+│   ├── h4_letf_1500_rebalance.py                   # [FROZEN] 15:00 LETF Rebalance + Triple Alignment + 0DTE Pin Filter
+│   ├── h5_eu_close_continuation.py                 # [NEW] 11:30 ET European Cash Close Continuation (Non-H3 Zero-Overlap)
+│   └── portfolio_orchestrator.py                   # Multi-alpha combiner & 7-tier State-Pure precomputation
+├── engine/
+│   ├── pessimistic_sim.py                          # Stop-First intra-bar simulator ($2.48 comm + 0.50 pt/fill slip)
+│   ├── tradeify_rules.py                           # EOD trailing drawdown, $52,100 floor lock & risk tiers
+│   ├── monte_carlo.py                              # Stationary block-bootstrap prop-challenge Monte Carlo engine
+│   ├── quant_stats.py                              # Econometric suite (Sharpe, DSR, PSR, Hansen SPA, WFE, Runs, EVT)
+│   └── state_persistence.py                        # Per-account atomic JSON state isolation & clean Funded reset
 ├── execution/
-│   ├── TradeifyExecutionManager.cs       # Production NinjaTrader 8 C# unmanaged execution manager
-│   └── webhook_server.py                 # Production FastAPI signal bridge & circuit breaker watchdog
-└── reports/
-    ├── purge_manifest.json               # 71 purged legacy/debunked files audit record
-    └── PROP_KILLER_V2_AUDIT.md           # 8.9y In-Sample vs Out-of-Sample tearsheet & Monte Carlo benchmark
+│   ├── TradeifyExecutionManager.cs                 # NinjaTrader 8 C# unmanaged strategy (broker stops, EOD retry loop)
+│   ├── webhook_server.py                           # Local FastAPI bridge (127.0.0.1, X-API-KEY, 35d warmup, RTH VWAP)
+│   ├── symbol_mapper.py                            # Bidirectional CME <-> NT8 mapper & DST timestamp normalizer
+│   └── alerts.py                                   # Non-blocking Telegram / Discord operational alert dispatcher
+├── scripts/
+│   ├── reset_account_phase.py                      # Clean Evaluation -> Funded state archive & reset CLI
+│   └── shadow_audit_diff.py                        # 5-day Sim101 live-vs-backtest 0-drift reconciliation CLI
+├── experiments/
+│   ├── lucid_tradeify_mc.py                        # Unified Tradeify / LucidFlex / LucidPro 10,000-trial MC simulator
+│   └── run_phase10_lucid_tradeify_benchmark.py     # Reproducible P0 vs P1 vs P2 full benchmark & friction stress test
+└── tests/
+    ├── test_forensic_data_integrity.py             # Raw data, zero-lookahead future perturbation & Stop-First tests
+    ├── test_h5_eu_close.py                         # H5 causality, early-close holiday & bull-trap unit tests
+    └── test_live_hardening.py                      # Symbol mapping, DST timestamps, state isolation & shadow audit tests
 ```
 
 ---
 
-## 2. Multi-Alpha Modules Performance (8.9y CME NQ Data, 2018–2026)
+## 2. Headline Verified Performance (`P1: Zero-Overlap H3 + H4 + H5 Non-H3`)
 
-All modules evaluated under **intra-bar Stop-First pessimistic priority**, **$2.48 round-trip commission per MNQ contract**, and **0.50 NQ index point slippage per market fill**:
+Evaluated across **8.9 years (`2018–2026` | `2,246` CME sessions | `2,546,537` 1m bars)** under pessimistic Stop-First execution (`$4.48/MNQ RT`):
 
-| Alpha Module | Description | Market Regime | Win Rate | Profit Factor | Expectancy (2 MNQ) | Total PnL (8.9y) | Out-of-Sample PnL |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **H4: LETF Rebalance** | 15:00–15:44 ETF Forced Flow + 0DTE Pin | Trend & Momentum | **69.43%** | **1.46** | **+$11.58 / tr** | **+$2,234.73** | **+$1,420.48** |
-| **H1: Upgraded ORB 30m** | 10:00–13:30 Narrow-Range Regime ORB | Opening Breakout | 56.49% | 0.94 | -$4.48 / tr | -$1,277.32 | -$1,161.78 |
-| **H2: London Sweep** | 09:30–10:30 Liquidity Sweep Reversal | Session Mean-Reversion | 64.20% | 0.89 | -$5.39 / tr | -$5,901.68 | -$6,545.12 |
-| **H3: LOB 4th Touch** | 10:15–14:15 Absorption Breakout | Intraday Compression | 26.67% | 0.20 | -$15.06 / tr | -$677.78 | -$303.94 |
-
-### Pairwise Daily PnL Correlation
-The four alpha mechanisms exhibit virtually **zero correlation** across 2,246 CME sessions:
-- $Corr(H1, H2) = -0.0018$
-- $Corr(H1, H3) = +0.0132$
-- $Corr(H1, H4) = +0.0682$
-- $Corr(H2, H3) = +0.0192$
-- $Corr(H2, H4) = -0.0314$
-- $Corr(H3, H4) = -0.0221$
+- **Backtest:** `921` trades | `38.2%` active days | **All PF `1.59`** | **OOS PF (2023–2026) `1.80`** | **0DTE Era (2024–2026) PF `2.16`** | **2022 Bear PF `2.17`** | **Cal. Sharpe `1.29`** | **Hansen SPA `t = 3.86` ($p < 10^{-4}$)** | **WFE `210.0%`**
+- **Extreme Friction Stress (`1.00 pt/fill` = `$6.48/MNQ RT`):** **`PF = 1.52`**
+- **True Orthogonality inside `P1`:** `Corr(H3, H5_NonH3) = -0.002`, `Corr(H4, H5_NonH3) = -0.008`, `Corr(H3, H4) = +0.140`
+- **10,000-Trial State-Pure Monte Carlo (3-Payout LTV per Ticket):**
+  - **LucidFlex $50K (`$95`):** `65.7%` 250d Pass | `55.9%` Uncond. 1st Payout (`115d` med. funded) | **`+$2,263.91` LTV Net EV (`+2,383%` ROI)**
+  - **Tradeify $50K Growth (`$87`):** `72.8%` 250d Pass | `60.4%` Uncond. 1st Payout (`135d` med. funded) | **`+$1,832.70` LTV Net EV (`+2,107%` ROI)**
+  - **LucidPro $50K (`$126`):** `72.8%` 250d Pass | `58.1%` Uncond. 1st Payout (`166d` med. funded) | **`+$2,413.15` LTV Net EV (`+1,915%` ROI)**
 
 ---
 
-## 3. Tradeify $50K Growth Risk Architecture
+## 3. Quickstart Commands
 
-1. **State Machine (`TradeifyAccountState`):**
-   - **$2,000 EOD Trailing Drawdown:** Calculates exclusively at 15:45:00 EST on closed balance. Intraday equity peaks never drag the floor upward.
-   - **Permanent Floor Lock at $50,100:** Once EOD balance reaches $52,100, the trailing floor permanently freezes at $50,100, converting the account into static risk.
-   - **Internal Daily Stop (-$600.00):** Halts trading before approaching Tradeify's -$1,250 hard daily limit.
-   - **Funded Consistency Governor (+$825.00):** Clamps single-day profits below $875 ($2,500 * 0.35) to mathematically guarantee compliance with the 35% Consistency Rule.
-   - **Hard EOD Flatten (15:44:00 EST):** Closes all exposure 60 seconds before Tradeify's 15:45:00 cutoff.
+```powershell
+# 1. Run full automated verification & zero-lookahead forensic test suite (13 tests)
+.\.venv\Scripts\python.exe -m pytest -v
 
-2. **Two-Phase Bellman Dynamic Sizing:**
-   - **Evaluation Phase:**
-     - Usable Buffer < $900: **2 MNQ** (Survival Shield)
-     - $900 <= Buffer < $1,400: **3 MNQ** (Base Accumulation)
-     - Net Profit >= $1,000 & Buffer >= $1,300: **4 MNQ** (Mid-Buffer Sprint)
-     - Equity >= $52,100 (Floor Locked): **6 MNQ** (Locked-Floor Sprint to +$3,000)
-   - **Funded Phase:**
-     - Pre-Lock Buffer < $1,000: **2 MNQ**
-     - Pre-Lock Buffer >= $1,000: **3 MNQ**
-     - Post-Lock: **4 MNQ**
+# 2. Reproduce full 8.9y P0 vs P1 vs P2 benchmark & Tradeify/Lucid Monte Carlo
+.\.venv\Scripts\python.exe experiments/run_phase10_lucid_tradeify_benchmark.py
 
----
-
-## 4. How to Run the System
-
-```bash
-# 1. Run Master Audit Suite (8.9y Backtest & 10,000 Monte Carlo)
-python engine/run_full_audit.py
-
-# 2. Launch Production Signal Dispatcher & Webhook Server
-python execution/webhook_server.py
+# 3. Start local production webhook & risk dispatcher (Windows VPS)
+.\.venv\Scripts\python.exe execution/webhook_server.py
 ```
